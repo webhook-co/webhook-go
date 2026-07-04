@@ -1,0 +1,232 @@
+package webhook
+
+import (
+	"encoding/json"
+	"time"
+)
+
+// The entity + command types returned by the API, derived from the OpenAPI contract
+// (packages/openapi/src/openapi.json in the webhook monorepo). Fields use pointers for
+// nullable/optional values; a few enum fields are plain string (open, so a new server-side value
+// never breaks deserialization), and genuinely polymorphic fields (verification results, tail lag)
+// are left as json.RawMessage for the caller to decode as needed.
+
+// Endpoint is a webhook ingestion endpoint.
+type Endpoint struct {
+	Id        string    `json:"id"`
+	OrgId     string    `json:"orgId"`
+	Name      string    `json:"name"`
+	Paused    bool      `json:"paused"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+// CreatedEndpoint is a freshly created endpoint, including its one-time ingest URL.
+type CreatedEndpoint struct {
+	Id        string    `json:"id"`
+	OrgId     string    `json:"orgId"`
+	Name      string    `json:"name"`
+	Paused    bool      `json:"paused"`
+	CreatedAt time.Time `json:"createdAt"`
+	// IngestUrl is revealed once, at creation; it is never recoverable afterwards.
+	IngestUrl string `json:"ingestUrl"`
+}
+
+// DeletedEndpoint is the result of a (soft) endpoint delete.
+type DeletedEndpoint struct {
+	Id        string    `json:"id"`
+	DeletedAt time.Time `json:"deletedAt"`
+}
+
+// Event is a captured webhook in full fidelity.
+type Event struct {
+	Id                string          `json:"id"`
+	OrgId             string          `json:"orgId"`
+	EndpointId        string          `json:"endpointId"`
+	ReceivedAt        time.Time       `json:"receivedAt"`
+	Provider          *string         `json:"provider"`
+	DedupKey          string          `json:"dedupKey"`
+	DedupStrategy     string          `json:"dedupStrategy"`
+	Verified          bool            `json:"verified"`
+	VerificationState *string         `json:"verificationState,omitempty"`
+	PayloadR2Key      string          `json:"payloadR2Key"`
+	PayloadBytes      int64           `json:"payloadBytes"`
+	ContentType       *string         `json:"contentType"`
+	Method            *string         `json:"method,omitempty"`
+	Headers           [][]string      `json:"headers"`
+	ProviderEventId   *string         `json:"providerEventId"`
+	ExternalId        *string         `json:"externalId"`
+	Verification      json.RawMessage `json:"verification"`
+}
+
+// EventSummary is the compact event shape returned by list/tail endpoints.
+type EventSummary struct {
+	Id                string    `json:"id"`
+	OrgId             string    `json:"orgId"`
+	EndpointId        string    `json:"endpointId"`
+	ReceivedAt        time.Time `json:"receivedAt"`
+	Provider          *string   `json:"provider"`
+	DedupKey          string    `json:"dedupKey"`
+	DedupStrategy     string    `json:"dedupStrategy"`
+	Verified          bool      `json:"verified"`
+	VerificationState *string   `json:"verificationState,omitempty"`
+}
+
+// Delivery is an outbound delivery record.
+type Delivery struct {
+	Id             string     `json:"id"`
+	EventId        string     `json:"eventId"`
+	DestinationId  *string    `json:"destinationId"`
+	SubscriptionId *string    `json:"subscriptionId"`
+	Status         string     `json:"status"`
+	StatusCode     *int64     `json:"statusCode"`
+	Attempt        int64      `json:"attempt"`
+	Error          *string    `json:"error"`
+	NextRetryAt    *time.Time `json:"nextRetryAt"`
+	CreatedAt      time.Time  `json:"createdAt"`
+}
+
+// DeliveryAttempt is the result of a replay (a single delivery attempt).
+type DeliveryAttempt struct {
+	Id             string    `json:"id"`
+	OrgId          string    `json:"orgId"`
+	EventId        string    `json:"eventId"`
+	Target         string    `json:"target"`
+	IdempotencyKey *string   `json:"idempotencyKey"`
+	Status         string    `json:"status"`
+	StatusCode     *int64    `json:"statusCode"`
+	Attempt        int64     `json:"attempt"`
+	Error          *string   `json:"error"`
+	CreatedAt      time.Time `json:"createdAt"`
+}
+
+// ReplayDestination is a registered replay destination.
+type ReplayDestination struct {
+	Id              string     `json:"id"`
+	OrgId           string     `json:"orgId"`
+	Url             string     `json:"url"`
+	Label           *string    `json:"label"`
+	Status          string     `json:"status"`
+	CreatedAt       time.Time  `json:"createdAt"`
+	LastValidatedAt *time.Time `json:"lastValidatedAt"`
+	Ordered         bool       `json:"ordered"`
+	DisabledAt      *time.Time `json:"disabledAt"`
+}
+
+// CreatedReplayDestination is a freshly created destination; SigningSecret is revealed once.
+type CreatedReplayDestination struct {
+	Id              string     `json:"id"`
+	OrgId           string     `json:"orgId"`
+	Url             string     `json:"url"`
+	Label           *string    `json:"label"`
+	Status          string     `json:"status"`
+	CreatedAt       time.Time  `json:"createdAt"`
+	LastValidatedAt *time.Time `json:"lastValidatedAt"`
+	Ordered         bool       `json:"ordered"`
+	DisabledAt      *time.Time `json:"disabledAt"`
+	SigningSecret   *string    `json:"signingSecret,omitempty"`
+}
+
+// ReplayDestinationDeleted is the result of a destination delete.
+type ReplayDestinationDeleted struct {
+	Id        string    `json:"id"`
+	DeletedAt time.Time `json:"deletedAt"`
+}
+
+// RotatedSigningSecret is the freshly minted signing secret (revealed once).
+type RotatedSigningSecret struct {
+	DestinationId string `json:"destinationId"`
+	KeyId         string `json:"keyId"`
+	SigningSecret string `json:"signingSecret"`
+}
+
+// SigningSecretMetadata is a destination signing secret's metadata (no secret material).
+type SigningSecretMetadata struct {
+	Id        string    `json:"id"`
+	Status    string    `json:"status"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+// Subscription is a delivery subscription (auto-deliver source events to a destination).
+type Subscription struct {
+	Id               string    `json:"id"`
+	OrgId            string    `json:"orgId"`
+	SourceEndpointId string    `json:"sourceEndpointId"`
+	DestinationId    string    `json:"destinationId"`
+	Provider         *string   `json:"provider"`
+	EventTypes       []string  `json:"eventTypes"`
+	RequireVerified  bool      `json:"requireVerified"`
+	Enabled          bool      `json:"enabled"`
+	CreatedAt        time.Time `json:"createdAt"`
+	UpdatedAt        time.Time `json:"updatedAt"`
+}
+
+// SubscriptionDeleted is the result of a subscription delete.
+type SubscriptionDeleted struct {
+	Id string `json:"id"`
+}
+
+// AddedProviderSecret is the result of registering a provider secret.
+type AddedProviderSecret struct {
+	Id       string `json:"id"`
+	Provider string `json:"provider"`
+	Status   string `json:"status"`
+}
+
+// ProviderSecretSummary is a provider secret's metadata (no secret material).
+type ProviderSecretSummary struct {
+	Id        string    `json:"id"`
+	Provider  string    `json:"provider"`
+	Status    string    `json:"status"`
+	Label     *string   `json:"label"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+// RevokedProviderSecret is the result of revoking a provider secret.
+type RevokedProviderSecret struct {
+	Id        string    `json:"id"`
+	RevokedAt time.Time `json:"revokedAt"`
+}
+
+// AuthContext is the caller's resolved identity.
+type AuthContext struct {
+	OrgId  string   `json:"orgId"`
+	UserId *string  `json:"userId,omitempty"`
+	Scopes []string `json:"scopes"`
+}
+
+// EventPayload is the decoded result of Events.GetPayload: the content type + exact raw body bytes.
+type EventPayload struct {
+	ContentType *string
+	Body        []byte
+}
+
+// EventsTailResponse is a single tail poll.
+type EventsTailResponse struct {
+	Items      []EventSummary  `json:"items"`
+	NextCursor *string         `json:"nextCursor"`
+	HeadCursor *string         `json:"headCursor,omitempty"`
+	CaughtUp   *bool           `json:"caughtUp,omitempty"`
+	Lag        json.RawMessage `json:"lag,omitempty"`
+}
+
+// AuditVerifyResult is the tamper-evident audit-chain verification result. It is a discriminated union
+// on Ok (true → RowsVerified is set; false → a break is described), returned as raw JSON for the caller.
+type AuditVerifyResult = json.RawMessage
+
+// eventsGetPayloadResponse is the wire envelope for a payload read (decoded into EventPayload).
+type eventsGetPayloadResponse struct {
+	ContentType *string `json:"contentType"`
+	Bytes       int64   `json:"bytes"`
+	BodyBase64  string  `json:"bodyBase64"`
+}
+
+// page is the generic wire shape of a paginated list read.
+type page[T any] struct {
+	Items      []T     `json:"items"`
+	NextCursor *string `json:"nextCursor"`
+}
+
+// itemsEnvelope is the wire shape of a non-paginated list read.
+type itemsEnvelope[T any] struct {
+	Items []T `json:"items"`
+}

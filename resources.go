@@ -1,0 +1,434 @@
+package webhook
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/hex"
+	"net/http"
+	"net/url"
+	"strconv"
+	"time"
+)
+
+// --- typed request helpers (Go methods can't be generic, so these are free functions) ---
+
+func getDecode[T any](ctx context.Context, c *Client, path string) (*T, error) {
+	body, err := c.doRequest(ctx, http.MethodGet, path, nil, true)
+	if err != nil {
+		return nil, err
+	}
+	v, err := decode[T](body)
+	if err != nil {
+		return nil, err
+	}
+	return &v, nil
+}
+
+func sendDecode[T any](ctx context.Context, c *Client, method, path string, reqBody any, idempotent bool) (*T, error) {
+	body, err := c.doRequest(ctx, method, path, reqBody, idempotent)
+	if err != nil {
+		return nil, err
+	}
+	v, err := decode[T](body)
+	if err != nil {
+		return nil, err
+	}
+	return &v, nil
+}
+
+func getItems[T any](ctx context.Context, c *Client, path string) ([]T, error) {
+	body, err := c.doRequest(ctx, http.MethodGet, path, nil, true)
+	if err != nil {
+		return nil, err
+	}
+	env, err := decode[itemsEnvelope[T]](body)
+	if err != nil {
+		return nil, err
+	}
+	return env.Items, nil
+}
+
+func getPage[T any](ctx context.Context, c *Client, path string) ([]T, *string, error) {
+	body, err := c.doRequest(ctx, http.MethodGet, path, nil, true)
+	if err != nil {
+		return nil, nil, err
+	}
+	p, err := decode[page[T]](body)
+	if err != nil {
+		return nil, nil, err
+	}
+	return p.Items, p.NextCursor, nil
+}
+
+func randomIdempotencyKey() string {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		// crypto/rand essentially never fails; if it does, fall back to time-based entropy so two
+		// distinct calls still produce distinct keys (never a constant that could collide + dedup).
+		binary.BigEndian.PutUint64(b, uint64(time.Now().UnixNano()))
+	}
+	return "idem-" + hex.EncodeToString(b)
+}
+
+// --- Endpoints ---
+
+// EndpointsListParams filters endpoints.List / ListPage.
+type EndpointsListParams struct {
+	Limit *int
+	Name  *string
+}
+
+func (p *EndpointsListParams) query(cursor string) url.Values {
+	q := url.Values{}
+	if cursor != "" {
+		q.Set("cursor", cursor)
+	}
+	if p != nil {
+		if p.Limit != nil {
+			q.Set("limit", strconv.Itoa(*p.Limit))
+		}
+		if p.Name != nil {
+			q.Set("name", *p.Name)
+		}
+	}
+	return q
+}
+
+// EndpointsCreateParams is the input to endpoints.Create.
+type EndpointsCreateParams struct {
+	Name string `json:"name"`
+}
+
+// AddProviderSecretParams is the input to endpoints.ProviderSecrets.Add.
+type AddProviderSecretParams struct {
+	EndpointID string  `json:"-"`
+	Provider   string  `json:"provider"`
+	Secret     string  `json:"secret"`
+	Label      *string `json:"label,omitempty"`
+	Kind       *string `json:"kind,omitempty"`
+}
+
+// EndpointsService accesses the org's endpoints.
+type EndpointsService struct {
+	c *Client
+	// ProviderSecrets manages an endpoint's provider signing secrets.
+	ProviderSecrets *ProviderSecretsService
+}
+
+// List returns an auto-paginating iterator over the org's endpoints.
+func (s *EndpointsService) List(params *EndpointsListParams) *Iterator[Endpoint] {
+	return newIterator(func(ctx context.Context, cursor string) ([]Endpoint, *string, error) {
+		return getPage[Endpoint](ctx, s.c, withQuery("/v1/endpoints", params.query(cursor)))
+	})
+}
+
+// ListPage returns a single page of endpoints (items + the next cursor, nil at the end).
+func (s *EndpointsService) ListPage(ctx context.Context, params *EndpointsListParams) ([]Endpoint, *string, error) {
+	return getPage[Endpoint](ctx, s.c, withQuery("/v1/endpoints", params.query("")))
+}
+
+// Get reads a single endpoint by id.
+func (s *EndpointsService) Get(ctx context.Context, id string) (*Endpoint, error) {
+	return getDecode[Endpoint](ctx, s.c, "/v1/endpoints/"+enc(id))
+}
+
+// Create creates an endpoint. NOT idempotent — each call mints a new endpoint + one-time ingest URL.
+func (s *EndpointsService) Create(ctx context.Context, params EndpointsCreateParams) (*CreatedEndpoint, error) {
+	return sendDecode[CreatedEndpoint](ctx, s.c, http.MethodPost, "/v1/endpoints", params, false)
+}
+
+// Delete soft-deletes an endpoint. Idempotent — a re-delete returns the recorded deletedAt.
+func (s *EndpointsService) Delete(ctx context.Context, id string) (*DeletedEndpoint, error) {
+	return sendDecode[DeletedEndpoint](ctx, s.c, http.MethodDelete, "/v1/endpoints/"+enc(id), nil, true)
+}
+
+// Rotate rotates an endpoint's ingest URL (hard cutover). NOT idempotent — never blind-retried.
+func (s *EndpointsService) Rotate(ctx context.Context, id string) (*CreatedEndpoint, error) {
+	return sendDecode[CreatedEndpoint](ctx, s.c, http.MethodPost, "/v1/endpoints/"+enc(id)+"/rotate", nil, false)
+}
+
+// ProviderSecretsService manages provider signing secrets.
+type ProviderSecretsService struct{ c *Client }
+
+// Add registers a provider signing secret (or a verify_token / braintree_public_key). NOT idempotent.
+func (s *ProviderSecretsService) Add(ctx context.Context, params AddProviderSecretParams) (*AddedProviderSecret, error) {
+	return sendDecode[AddedProviderSecret](ctx, s.c, http.MethodPost, "/v1/endpoints/"+enc(params.EndpointID)+"/provider-secrets", params, false)
+}
+
+// List returns an endpoint's provider secrets as metadata (not paginated).
+func (s *ProviderSecretsService) List(ctx context.Context, endpointID string) ([]ProviderSecretSummary, error) {
+	return getItems[ProviderSecretSummary](ctx, s.c, "/v1/endpoints/"+enc(endpointID)+"/provider-secrets")
+}
+
+// Revoke revokes a provider secret. NOT idempotent — a re-revoke is NOT_FOUND.
+func (s *ProviderSecretsService) Revoke(ctx context.Context, endpointID, secretID string) (*RevokedProviderSecret, error) {
+	return sendDecode[RevokedProviderSecret](ctx, s.c, http.MethodDelete, "/v1/endpoints/"+enc(endpointID)+"/provider-secrets/"+enc(secretID), nil, false)
+}
+
+// --- Events ---
+
+// EventsListParams filters events.List / ListPage.
+type EventsListParams struct {
+	Limit             *int
+	Provider          []string
+	VerificationState []string
+	ReceivedAfter     *string
+	ReceivedBefore    *string
+	Search            *string
+}
+
+func (p *EventsListParams) query(cursor string) url.Values {
+	q := url.Values{}
+	if cursor != "" {
+		q.Set("cursor", cursor)
+	}
+	if p != nil {
+		if p.Limit != nil {
+			q.Set("limit", strconv.Itoa(*p.Limit))
+		}
+		for _, v := range p.Provider {
+			q.Add("provider", v)
+		}
+		for _, v := range p.VerificationState {
+			q.Add("verificationState", v)
+		}
+		if p.ReceivedAfter != nil {
+			q.Set("receivedAfter", *p.ReceivedAfter)
+		}
+		if p.ReceivedBefore != nil {
+			q.Set("receivedBefore", *p.ReceivedBefore)
+		}
+		if p.Search != nil {
+			q.Set("search", *p.Search)
+		}
+	}
+	return q
+}
+
+// EventsTailParams parameterises events.Tail.
+type EventsTailParams struct {
+	Since       *string
+	SinceCursor *string
+}
+
+// ReplayTarget is the destination of a replay: a localhost tunnel session or a registered destination.
+type ReplayTarget struct {
+	Kind          string `json:"kind"`
+	SessionID     string `json:"sessionId,omitempty"`
+	DestinationID string `json:"destinationId,omitempty"`
+}
+
+type replayBody struct {
+	Target         ReplayTarget `json:"target"`
+	IdempotencyKey string       `json:"idempotencyKey"`
+}
+
+// EventsService accesses captured events.
+type EventsService struct{ c *Client }
+
+// List returns an auto-paginating iterator over an endpoint's captured events.
+func (s *EventsService) List(endpointID string, params *EventsListParams) *Iterator[EventSummary] {
+	return newIterator(func(ctx context.Context, cursor string) ([]EventSummary, *string, error) {
+		return getPage[EventSummary](ctx, s.c, withQuery("/v1/endpoints/"+enc(endpointID)+"/events", params.query(cursor)))
+	})
+}
+
+// ListPage returns a single page of an endpoint's events.
+func (s *EventsService) ListPage(ctx context.Context, endpointID string, params *EventsListParams) ([]EventSummary, *string, error) {
+	return getPage[EventSummary](ctx, s.c, withQuery("/v1/endpoints/"+enc(endpointID)+"/events", params.query("")))
+}
+
+// Get reads a single event in full fidelity.
+func (s *EventsService) Get(ctx context.Context, id string) (*Event, error) {
+	return getDecode[Event](ctx, s.c, "/v1/events/"+enc(id))
+}
+
+// GetPayload reads an event's raw body bytes (base64 envelope decoded + length-checked).
+func (s *EventsService) GetPayload(ctx context.Context, id string) (*EventPayload, error) {
+	env, err := getDecode[eventsGetPayloadResponse](ctx, s.c, "/v1/events/"+enc(id)+"/payload")
+	if err != nil {
+		return nil, err
+	}
+	body, derr := base64.StdEncoding.DecodeString(env.BodyBase64)
+	if derr != nil {
+		return nil, &Error{Message: "the API returned a malformed base64 payload"}
+	}
+	if int64(len(body)) != env.Bytes {
+		return nil, &Error{Message: "the API returned a corrupted payload response"}
+	}
+	return &EventPayload{ContentType: env.ContentType, Body: body}, nil
+}
+
+// Tail polls the newest events for an endpoint (a single read; use the tunnel for live streaming).
+func (s *EventsService) Tail(ctx context.Context, endpointID string, params *EventsTailParams) (*EventsTailResponse, error) {
+	q := url.Values{}
+	if params != nil {
+		if params.SinceCursor != nil {
+			q.Set("sinceCursor", *params.SinceCursor)
+		}
+		if params.Since != nil {
+			q.Set("since", *params.Since)
+		}
+	}
+	return getDecode[EventsTailResponse](ctx, s.c, withQuery("/v1/endpoints/"+enc(endpointID)+"/events/tail", q))
+}
+
+// Replay replays a captured event. Idempotency-keyed → safe to retry. If idempotencyKey is empty, a
+// random one is generated (so the SDK's own retries dedup and each call is distinct).
+func (s *EventsService) Replay(ctx context.Context, eventID string, target ReplayTarget, idempotencyKey string) (*DeliveryAttempt, error) {
+	if idempotencyKey == "" {
+		idempotencyKey = randomIdempotencyKey()
+	}
+	return sendDecode[DeliveryAttempt](ctx, s.c, http.MethodPost, "/v1/events/"+enc(eventID)+"/replay", replayBody{Target: target, IdempotencyKey: idempotencyKey}, true)
+}
+
+// --- Deliveries ---
+
+// DeliveriesListParams filters deliveries.List / ListPage.
+type DeliveriesListParams struct {
+	Limit          *int
+	DestinationID  *string
+	SubscriptionID *string
+	Status         []string
+}
+
+func (p *DeliveriesListParams) query(cursor string) url.Values {
+	q := url.Values{}
+	if cursor != "" {
+		q.Set("cursor", cursor)
+	}
+	if p != nil {
+		if p.Limit != nil {
+			q.Set("limit", strconv.Itoa(*p.Limit))
+		}
+		if p.DestinationID != nil {
+			q.Set("destinationId", *p.DestinationID)
+		}
+		if p.SubscriptionID != nil {
+			q.Set("subscriptionId", *p.SubscriptionID)
+		}
+		for _, v := range p.Status {
+			q.Add("status", v)
+		}
+	}
+	return q
+}
+
+// DeliveriesService accesses outbound deliveries.
+type DeliveriesService struct{ c *Client }
+
+// List returns an auto-paginating iterator over the org's outbound deliveries.
+func (s *DeliveriesService) List(params *DeliveriesListParams) *Iterator[Delivery] {
+	return newIterator(func(ctx context.Context, cursor string) ([]Delivery, *string, error) {
+		return getPage[Delivery](ctx, s.c, withQuery("/v1/deliveries", params.query(cursor)))
+	})
+}
+
+// ListPage returns a single page of deliveries.
+func (s *DeliveriesService) ListPage(ctx context.Context, params *DeliveriesListParams) ([]Delivery, *string, error) {
+	return getPage[Delivery](ctx, s.c, withQuery("/v1/deliveries", params.query("")))
+}
+
+// Get reads a single delivery by id.
+func (s *DeliveriesService) Get(ctx context.Context, id string) (*Delivery, error) {
+	return getDecode[Delivery](ctx, s.c, "/v1/deliveries/"+enc(id))
+}
+
+// --- Replay destinations ---
+
+// CreateReplayDestinationParams is the input to replayDestinations.Create.
+type CreateReplayDestinationParams struct {
+	URL   string  `json:"url"`
+	Label *string `json:"label,omitempty"`
+}
+
+type setOrderedBody struct {
+	Ordered bool `json:"ordered"`
+}
+
+// ReplayDestinationsService manages replay destinations.
+type ReplayDestinationsService struct{ c *Client }
+
+// Create registers an allowed replay destination. Idempotent server-side (a re-add returns the existing row).
+func (s *ReplayDestinationsService) Create(ctx context.Context, params CreateReplayDestinationParams) (*CreatedReplayDestination, error) {
+	return sendDecode[CreatedReplayDestination](ctx, s.c, http.MethodPost, "/v1/replay-destinations", params, true)
+}
+
+// List returns the org's live replay-destination allowlist (not paginated).
+func (s *ReplayDestinationsService) List(ctx context.Context) ([]ReplayDestination, error) {
+	return getItems[ReplayDestination](ctx, s.c, "/v1/replay-destinations")
+}
+
+// Delete removes (soft-deletes) a replay destination. NOT idempotent — a re-delete is NOT_FOUND.
+func (s *ReplayDestinationsService) Delete(ctx context.Context, id string) (*ReplayDestinationDeleted, error) {
+	return sendDecode[ReplayDestinationDeleted](ctx, s.c, http.MethodDelete, "/v1/replay-destinations/"+enc(id), nil, false)
+}
+
+// Enable clears a persistent-failure auto-disable. NOT idempotent — it also resets the failure tally.
+func (s *ReplayDestinationsService) Enable(ctx context.Context, id string) (*ReplayDestination, error) {
+	return sendDecode[ReplayDestination](ctx, s.c, http.MethodPost, "/v1/replay-destinations/"+enc(id)+"/enable", struct{}{}, false)
+}
+
+// SetOrdered sets strict-FIFO mode. Idempotent — converges to the same state on retry.
+func (s *ReplayDestinationsService) SetOrdered(ctx context.Context, id string, ordered bool) (*ReplayDestination, error) {
+	return sendDecode[ReplayDestination](ctx, s.c, http.MethodPost, "/v1/replay-destinations/"+enc(id)+"/ordered", setOrderedBody{Ordered: ordered}, true)
+}
+
+// RotateSigningSecret rotates the destination's signing secret (revealed once). NOT idempotent.
+func (s *ReplayDestinationsService) RotateSigningSecret(ctx context.Context, id string) (*RotatedSigningSecret, error) {
+	return sendDecode[RotatedSigningSecret](ctx, s.c, http.MethodPost, "/v1/replay-destinations/"+enc(id)+"/signing-secret", struct{}{}, false)
+}
+
+// ListSigningSecrets returns a destination's signing-secret metadata (not paginated).
+func (s *ReplayDestinationsService) ListSigningSecrets(ctx context.Context, id string) ([]SigningSecretMetadata, error) {
+	return getItems[SigningSecretMetadata](ctx, s.c, "/v1/replay-destinations/"+enc(id)+"/signing-secrets")
+}
+
+// --- Subscriptions ---
+
+// CreateSubscriptionParams is the input to subscriptions.Create.
+type CreateSubscriptionParams struct {
+	SourceEndpointID string   `json:"sourceEndpointId"`
+	DestinationID    string   `json:"destinationId"`
+	Provider         *string  `json:"provider,omitempty"`
+	EventTypes       []string `json:"eventTypes,omitempty"`
+	RequireVerified  *bool    `json:"requireVerified,omitempty"`
+}
+
+// SubscriptionsService manages delivery subscriptions.
+type SubscriptionsService struct{ c *Client }
+
+// Create creates/upserts a delivery subscription. NOT idempotent (each call appends an audit row).
+func (s *SubscriptionsService) Create(ctx context.Context, params CreateSubscriptionParams) (*Subscription, error) {
+	return sendDecode[Subscription](ctx, s.c, http.MethodPost, "/v1/subscriptions", params, false)
+}
+
+// List returns the org's delivery subscriptions, optionally filtered by source endpoint ("" = all).
+func (s *SubscriptionsService) List(ctx context.Context, sourceEndpointID string) ([]Subscription, error) {
+	q := url.Values{}
+	if sourceEndpointID != "" {
+		q.Set("sourceEndpointId", sourceEndpointID)
+	}
+	return getItems[Subscription](ctx, s.c, withQuery("/v1/subscriptions", q))
+}
+
+// Delete removes a delivery subscription. NOT idempotent — a re-delete is NOT_FOUND.
+func (s *SubscriptionsService) Delete(ctx context.Context, id string) (*SubscriptionDeleted, error) {
+	return sendDecode[SubscriptionDeleted](ctx, s.c, http.MethodDelete, "/v1/subscriptions/"+enc(id), nil, false)
+}
+
+// --- Audit ---
+
+// AuditService accesses the audit chain.
+type AuditService struct{ c *Client }
+
+// Verify verifies the org's tamper-evident audit chain. A read (no mutation) → safe to retry.
+func (s *AuditService) Verify(ctx context.Context) (AuditVerifyResult, error) {
+	body, err := s.c.doRequest(ctx, http.MethodPost, "/v1/audit/verify", nil, true)
+	if err != nil {
+		return nil, err
+	}
+	return AuditVerifyResult(body), nil
+}

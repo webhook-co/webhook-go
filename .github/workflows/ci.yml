@@ -1,0 +1,33 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: "stable"
+      - name: gofmt
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "::error::these files are not gofmt-clean:"; echo "$unformatted"; exit 1
+          fi
+      - name: go vet
+        run: go vet ./...
+      - name: test (race + coverage)
+        run: go test -race -coverprofile=cover.out ./...
+      - name: coverage gate
+        run: |
+          pct="$(go tool cover -func=cover.out | awk '/^total:/{print substr($3,1,length($3)-1)}')"
+          echo "coverage: ${pct}%"
+          awk -v p="$pct" 'BEGIN{ if (p+0 < 85) { print "::error::coverage below 85%"; exit 1 } }'

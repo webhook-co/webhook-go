@@ -1,0 +1,54 @@
+# Release the Go module. A Go module "release" IS the git tag (vX.Y.Z): the Go checksum database
+# (sum.golang.org) records the tagged tree's hash on first `go get`, and that transparency log is the
+# integrity guarantee — there is no registry upload and no per-artifact signature, so this is deliberately
+# NOT the same model as npm's provenance. This workflow adds two auxiliary, human/auditor-facing artifacts
+# on a vX.Y.Z tag push: a GitHub Release and a sigstore build-provenance attestation over the source
+# archive. GitHub-owned, SHA-pinned actions only (org policy). First tag is a deliberate maintainer action.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write # create the GitHub Release
+  id-token: write # OIDC for the sigstore attestation
+  attestations: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: "stable"
+
+      - name: Validate + test the tagged tree
+        run: |
+          gofmt -l . | (! grep .)
+          go vet ./...
+          go test ./...
+
+      - name: Build the source archive
+        env:
+          TAG: ${{ github.ref_name }}
+        run: git archive --format=tar.gz -o "webhook-go-${TAG}.tar.gz" "$TAG"
+
+      - name: Attest build provenance (auxiliary, sigstore)
+        uses: actions/attest-build-provenance@0f67c3f4856b2e3261c31976d6725780e5e4c373 # v4.1.1
+        with:
+          subject-path: webhook-go-*.tar.gz
+
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" "webhook-go-${TAG}.tar.gz" \
+            --title "$TAG" \
+            --notes "Go module release ${TAG}. Install: \`go get github.com/webhook-co/webhook-go@${TAG}\`. Integrity is provided by the Go checksum database (sum.golang.org); the attached source archive carries an auxiliary sigstore build-provenance attestation (\`gh attestation verify\`)."
