@@ -63,11 +63,19 @@ func (c *Client) doRequest(ctx context.Context, method, path string, body any, i
 		}
 		req.Header.Set("Authorization", "Bearer "+bearer)
 		req.Header.Set("Accept", "application/json")
+		// Identify the client + version, so the API can ride a version advisory back on a response we
+		// already asked for — instead of this SDK polling the module proxy from inside your service.
+		req.Header.Set("User-Agent", userAgent())
 		if payload != nil {
 			req.Header.Set("Content-Type", "application/json")
 		}
 
 		resp, err := c.httpClient.Do(req)
+		if err == nil {
+			// Surface the advisory (at most once) regardless of status: a client too old to work is
+			// precisely the one seeing errors, so advising only on 2xx would miss exactly those people.
+			c.advisory.report(resp.Header.Get(advisoryHeader), resp.Header.Get(deprecationHeader))
+		}
 		if err != nil {
 			cancel()
 			if idempotent && !isLast {
