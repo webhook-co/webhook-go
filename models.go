@@ -20,14 +20,16 @@ type Endpoint struct {
 	CreatedAt time.Time `json:"createdAt"`
 }
 
-// CreatedEndpoint is a freshly created endpoint, including its one-time ingest URL.
+// CreatedEndpoint is a freshly created endpoint, including its ingest URL.
 type CreatedEndpoint struct {
 	Id        string    `json:"id"`
 	OrgId     string    `json:"orgId"`
 	Name      string    `json:"name"`
 	Paused    bool      `json:"paused"`
 	CreatedAt time.Time `json:"createdAt"`
-	// IngestUrl is revealed once, at creation; it is never recoverable afterwards.
+	// IngestUrl is a bearer credential, but it is NOT a one-time reveal: the token is sealed at rest, so a
+	// lost URL can be re-read any time (POST /v1/endpoints/{id}/reveal-ingest-url, `wbhk endpoints reveal
+	// <id>`, or the dashboard) — you do not have to rotate to recover it.
 	IngestUrl string `json:"ingestUrl"`
 }
 
