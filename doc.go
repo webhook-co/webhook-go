@@ -10,7 +10,7 @@
 //	it := client.Endpoints.List(nil)
 //	for it.Next(ctx) {
 //		ep := it.Value()
-//		fmt.Println(ep.Id, ep.Name)
+//		fmt.Println(ep.ID, ep.Name)
 //	}
 //	if err := it.Err(); err != nil {
 //		log.Fatal(err)

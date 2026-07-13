@@ -61,7 +61,7 @@ func eq(a, b map[string]any) bool {
 func TestWhoami(t *testing.T) {
 	c, rt, _ := newTestClient(t, []rtItem{jsonResp(200, `{"orgId":"o1","scopes":["endpoints:read"]}`)})
 	me, err := c.Whoami(ctx())
-	if err != nil || me.OrgId != "o1" {
+	if err != nil || me.OrgID != "o1" {
 		t.Fatalf("me=%+v err=%v", me, err)
 	}
 	if rt.reqs[0].url != "https://api.webhook.co/v1/whoami" {
@@ -73,7 +73,7 @@ func TestEndpoints(t *testing.T) {
 	t.Run("Get", func(t *testing.T) {
 		c, rt, _ := newTestClient(t, []rtItem{jsonResp(200, `{"id":"e 1","name":"n"}`)})
 		ep, err := c.Endpoints.Get(ctx(), "e 1")
-		if err != nil || ep.Id != "e 1" {
+		if err != nil || ep.ID != "e 1" {
 			t.Fatalf("ep=%+v err=%v", ep, err)
 		}
 		if rt.reqs[0].url != "https://api.webhook.co/v1/endpoints/e%201" {
@@ -117,7 +117,7 @@ func TestEndpoints(t *testing.T) {
 		var ids []string
 		it := c.Endpoints.List(nil)
 		for it.Next(ctx()) {
-			ids = append(ids, it.Value().Id)
+			ids = append(ids, it.Value().ID)
 		}
 		if err := it.Err(); err != nil || strings.Join(ids, ",") != "a,b,c" {
 			t.Errorf("ids=%v err=%v", ids, err)

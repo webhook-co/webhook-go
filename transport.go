@@ -123,7 +123,7 @@ func (c *Client) doRequest(ctx context.Context, method, path string, body any, i
 }
 
 func buildResponseError(status int, header http.Header, body []byte, redact func(string) string) error {
-	requestID := header.Get("X-Request-Id")
+	requestID := header.Get("X-Request-ID")
 	var retryAfter time.Duration
 	if status == 429 {
 		if d, ok := parseRetryAfter(header.Get("Retry-After")); ok {
