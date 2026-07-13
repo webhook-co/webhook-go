@@ -157,7 +157,7 @@ func (s *EndpointsService) Get(ctx context.Context, id string) (*Endpoint, error
 }
 
 // Create creates an endpoint. NOT idempotent — each call mints a new endpoint + a fresh ingest URL.
-// The returned IngestUrl is re-readable later (see CreatedEndpoint.IngestUrl) — it is not a one-time secret.
+// The returned IngestURL is re-readable later (see CreatedEndpoint.IngestURL) — it is not a one-time secret.
 func (s *EndpointsService) Create(ctx context.Context, params EndpointsCreateParams) (*CreatedEndpoint, error) {
 	return sendDecode[CreatedEndpoint](ctx, s.c, http.MethodPost, "/v1/endpoints", params, false)
 }
@@ -173,7 +173,7 @@ func (s *EndpointsService) Update(ctx context.Context, id string, params Endpoin
 	return sendDecode[Endpoint](ctx, s.c, http.MethodPatch, "/v1/endpoints/"+enc(id), params, true)
 }
 
-// RevealIngestUrl re-reads an endpoint's current ingest URL. Non-destructive: it does NOT rotate.
+// RevealIngestURL re-reads an endpoint's current ingest URL. Non-destructive: it does NOT rotate.
 //
 // This is how you recover a FORGOTTEN url. Rotating instead would revoke a live credential and break every
 // sender still posting to the old one. The token is sealed at rest, so the URL is re-readable any time — it
@@ -181,8 +181,8 @@ func (s *EndpointsService) Update(ctx context.Context, id string, params Endpoin
 //
 // Gated on endpoints:write; every disclosure writes a tamper-evident audit row and is rate-limited. Sent
 // NON-idempotent so a blind retry cannot double-audit.
-func (s *EndpointsService) RevealIngestUrl(ctx context.Context, id string) (*RevealedIngestUrl, error) {
-	return sendDecode[RevealedIngestUrl](ctx, s.c, http.MethodPost, "/v1/endpoints/"+enc(id)+"/reveal-ingest-url", nil, false)
+func (s *EndpointsService) RevealIngestURL(ctx context.Context, id string) (*RevealedIngestURL, error) {
+	return sendDecode[RevealedIngestURL](ctx, s.c, http.MethodPost, "/v1/endpoints/"+enc(id)+"/reveal-ingest-url", nil, false)
 }
 
 // Rotate rotates an endpoint's ingest URL (hard cutover). NOT idempotent — never blind-retried.
@@ -505,7 +505,12 @@ func (s *TriggersService) Revoke(ctx context.Context, id string) (*RevokedTrigge
 // connection and no special timeout handling. Drain a backlog by re-calling promptly while CaughtUp is
 // false, then poll on your own cadence once caught up.
 //
-// Params.Cursor is a *string so the NextCursor of a caught-up page (nil) round-trips straight back in:
+// Params.Cursor is a *string so a nil NextCursor round-trips straight back in. Read the semantics carefully:
+// NextCursor is nil ONLY when you sent no cursor and there were no events — an empty page ECHOES the cursor
+// you sent (see agent-triggers.ts: nextCursor = resumeCursor ?? (cursorStr ?? null)). So nil means "start
+// from the oldest retained event", NOT "caught up". CAUGHTUP is the caught-up signal; do not infer it from a
+// nil cursor. Passing nil back is safe and correct — you simply re-read from the oldest, which is at-least-
+// once by design (dedup on the event id).
 //
 //	var cursor *string
 //	for {
@@ -516,7 +521,7 @@ func (s *TriggersService) Revoke(ctx context.Context, id string) (*RevokedTrigge
 //		for _, event := range page.Events {
 //			handle(event)
 //		}
-//		cursor = page.NextCursor // nil when caught up — safe to pass right back
+//		cursor = page.NextCursor // feed straight back in; nil = start from the oldest
 //		if page.CaughtUp {
 //			time.Sleep(time.Second)
 //		}

@@ -71,7 +71,7 @@ func coveredRoutes() map[string]coveredCall {
 			return err
 		}},
 		"POST /v1/endpoints/{endpointId}/reveal-ingest-url": {`{"ingestUrl":null}`, func(ctx context.Context, c *Client) error {
-			_, err := c.Endpoints.RevealIngestUrl(ctx, testID)
+			_, err := c.Endpoints.RevealIngestURL(ctx, testID)
 			return err
 		}},
 		"POST /v1/endpoints/{endpointId}/provider-secrets": {ok, func(ctx context.Context, c *Client) error {

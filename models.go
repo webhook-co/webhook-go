@@ -13,8 +13,8 @@ import (
 
 // Endpoint is a webhook ingestion endpoint.
 type Endpoint struct {
-	Id        string    `json:"id"`
-	OrgId     string    `json:"orgId"`
+	ID        string    `json:"id"`
+	OrgID     string    `json:"orgId"`
 	Name      string    `json:"name"`
 	Paused    bool      `json:"paused"`
 	CreatedAt time.Time `json:"createdAt"`
@@ -26,29 +26,29 @@ type Endpoint struct {
 
 // CreatedEndpoint is a freshly created endpoint, including its ingest URL.
 type CreatedEndpoint struct {
-	Id        string    `json:"id"`
-	OrgId     string    `json:"orgId"`
+	ID        string    `json:"id"`
+	OrgID     string    `json:"orgId"`
 	Name      string    `json:"name"`
 	Paused    bool      `json:"paused"`
 	CreatedAt time.Time `json:"createdAt"`
-	// IngestUrl is a bearer credential, but it is NOT a one-time reveal: the token is sealed at rest, so a
+	// IngestURL is a bearer credential, but it is NOT a one-time reveal: the token is sealed at rest, so a
 	// lost URL can be re-read any time (POST /v1/endpoints/{id}/reveal-ingest-url, `wbhk endpoints reveal
 	// <id>`, or the dashboard) — you do not have to rotate to recover it.
-	IngestUrl string `json:"ingestUrl"`
+	IngestURL string `json:"ingestUrl"`
 	// DedupConfig — see Endpoint.DedupConfig.
 	DedupConfig json.RawMessage `json:"dedupConfig"`
 }
 
-// RevealedIngestUrl is the result of re-reading an endpoint's ingest URL (non-destructive).
-type RevealedIngestUrl struct {
-	// IngestUrl is nil ONLY for endpoints created before sealed storage (their plaintext is gone —
+// RevealedIngestURL is the result of re-reading an endpoint's ingest URL (non-destructive).
+type RevealedIngestURL struct {
+	// IngestURL is nil ONLY for endpoints created before sealed storage (their plaintext is gone —
 	// rotate to mint a fresh, re-readable one). Otherwise the current URL.
-	IngestUrl *string `json:"ingestUrl"`
+	IngestURL *string `json:"ingestUrl"`
 }
 
 // DeletedEvent is the result of permanently deleting one captured event.
 type DeletedEvent struct {
-	Id        string    `json:"id"`
+	ID        string    `json:"id"`
 	DeletedAt time.Time `json:"deletedAt"`
 }
 
@@ -65,9 +65,9 @@ type Usage struct {
 
 // Trigger is an agent trigger (ADR-0106) — the webhook->agent primitive behind TriggersService.Wait.
 type Trigger struct {
-	Id         string     `json:"id"`
-	OrgId      string     `json:"orgId"`
-	EndpointId string     `json:"endpointId"`
+	ID         string     `json:"id"`
+	OrgID      string     `json:"orgId"`
+	EndpointID string     `json:"endpointId"`
 	Name       *string    `json:"name"`
 	CreatedAt  time.Time  `json:"createdAt"`
 	RevokedAt  *time.Time `json:"revokedAt"`
@@ -75,7 +75,7 @@ type Trigger struct {
 
 // RevokedTrigger is the result of revoking a trigger.
 type RevokedTrigger struct {
-	Id string `json:"id"`
+	ID string `json:"id"`
 }
 
 // TriggersWaitResult is one ack-by-cursor batch.
@@ -89,15 +89,15 @@ type TriggersWaitResult struct {
 
 // DeletedEndpoint is the result of a (soft) endpoint delete.
 type DeletedEndpoint struct {
-	Id        string    `json:"id"`
+	ID        string    `json:"id"`
 	DeletedAt time.Time `json:"deletedAt"`
 }
 
 // Event is a captured webhook in full fidelity.
 type Event struct {
-	Id                string          `json:"id"`
-	OrgId             string          `json:"orgId"`
-	EndpointId        string          `json:"endpointId"`
+	ID                string          `json:"id"`
+	OrgID             string          `json:"orgId"`
+	EndpointID        string          `json:"endpointId"`
 	ReceivedAt        time.Time       `json:"receivedAt"`
 	Provider          *string         `json:"provider"`
 	DedupKey          string          `json:"dedupKey"`
@@ -109,16 +109,16 @@ type Event struct {
 	ContentType       *string         `json:"contentType"`
 	Method            *string         `json:"method,omitempty"`
 	Headers           [][]string      `json:"headers"`
-	ProviderEventId   *string         `json:"providerEventId"`
-	ExternalId        *string         `json:"externalId"`
+	ProviderEventID   *string         `json:"providerEventId"`
+	ExternalID        *string         `json:"externalId"`
 	Verification      json.RawMessage `json:"verification"`
 }
 
 // EventSummary is the compact event shape returned by list/tail endpoints.
 type EventSummary struct {
-	Id                string    `json:"id"`
-	OrgId             string    `json:"orgId"`
-	EndpointId        string    `json:"endpointId"`
+	ID                string    `json:"id"`
+	OrgID             string    `json:"orgId"`
+	EndpointID        string    `json:"endpointId"`
 	ReceivedAt        time.Time `json:"receivedAt"`
 	Provider          *string   `json:"provider"`
 	DedupKey          string    `json:"dedupKey"`
@@ -129,10 +129,10 @@ type EventSummary struct {
 
 // Delivery is an outbound delivery record.
 type Delivery struct {
-	Id             string     `json:"id"`
-	EventId        string     `json:"eventId"`
-	DestinationId  *string    `json:"destinationId"`
-	SubscriptionId *string    `json:"subscriptionId"`
+	ID             string     `json:"id"`
+	EventID        string     `json:"eventId"`
+	DestinationID  *string    `json:"destinationId"`
+	SubscriptionID *string    `json:"subscriptionId"`
 	Status         string     `json:"status"`
 	StatusCode     *int64     `json:"statusCode"`
 	Attempt        int64      `json:"attempt"`
@@ -146,9 +146,9 @@ type Delivery struct {
 
 // DeliveryAttempt is the result of a replay (a single delivery attempt).
 type DeliveryAttempt struct {
-	Id             string    `json:"id"`
-	OrgId          string    `json:"orgId"`
-	EventId        string    `json:"eventId"`
+	ID             string    `json:"id"`
+	OrgID          string    `json:"orgId"`
+	EventID        string    `json:"eventId"`
 	Target         string    `json:"target"`
 	IdempotencyKey *string   `json:"idempotencyKey"`
 	Status         string    `json:"status"`
@@ -160,8 +160,8 @@ type DeliveryAttempt struct {
 
 // ReplayDestination is a registered replay destination.
 type ReplayDestination struct {
-	Id              string     `json:"id"`
-	OrgId           string     `json:"orgId"`
+	ID              string     `json:"id"`
+	OrgID           string     `json:"orgId"`
 	Url             string     `json:"url"`
 	Label           *string    `json:"label"`
 	Status          string     `json:"status"`
@@ -173,8 +173,8 @@ type ReplayDestination struct {
 
 // CreatedReplayDestination is a freshly created destination; SigningSecret is revealed once.
 type CreatedReplayDestination struct {
-	Id              string     `json:"id"`
-	OrgId           string     `json:"orgId"`
+	ID              string     `json:"id"`
+	OrgID           string     `json:"orgId"`
 	Url             string     `json:"url"`
 	Label           *string    `json:"label"`
 	Status          string     `json:"status"`
@@ -187,30 +187,30 @@ type CreatedReplayDestination struct {
 
 // ReplayDestinationDeleted is the result of a destination delete.
 type ReplayDestinationDeleted struct {
-	Id        string    `json:"id"`
+	ID        string    `json:"id"`
 	DeletedAt time.Time `json:"deletedAt"`
 }
 
 // RotatedSigningSecret is the freshly minted signing secret (revealed once).
 type RotatedSigningSecret struct {
-	DestinationId string `json:"destinationId"`
-	KeyId         string `json:"keyId"`
+	DestinationID string `json:"destinationId"`
+	KeyID         string `json:"keyId"`
 	SigningSecret string `json:"signingSecret"`
 }
 
 // SigningSecretMetadata is a destination signing secret's metadata (no secret material).
 type SigningSecretMetadata struct {
-	Id        string    `json:"id"`
+	ID        string    `json:"id"`
 	Status    string    `json:"status"`
 	CreatedAt time.Time `json:"createdAt"`
 }
 
 // Subscription is a delivery subscription (auto-deliver source events to a destination).
 type Subscription struct {
-	Id               string    `json:"id"`
-	OrgId            string    `json:"orgId"`
-	SourceEndpointId string    `json:"sourceEndpointId"`
-	DestinationId    string    `json:"destinationId"`
+	ID               string    `json:"id"`
+	OrgID            string    `json:"orgId"`
+	SourceEndpointID string    `json:"sourceEndpointId"`
+	DestinationID    string    `json:"destinationId"`
 	Provider         *string   `json:"provider"`
 	EventTypes       []string  `json:"eventTypes"`
 	RequireVerified  bool      `json:"requireVerified"`
@@ -221,19 +221,19 @@ type Subscription struct {
 
 // SubscriptionDeleted is the result of a subscription delete.
 type SubscriptionDeleted struct {
-	Id string `json:"id"`
+	ID string `json:"id"`
 }
 
 // AddedProviderSecret is the result of registering a provider secret.
 type AddedProviderSecret struct {
-	Id       string `json:"id"`
+	ID       string `json:"id"`
 	Provider string `json:"provider"`
 	Status   string `json:"status"`
 }
 
 // ProviderSecretSummary is a provider secret's metadata (no secret material).
 type ProviderSecretSummary struct {
-	Id        string    `json:"id"`
+	ID        string    `json:"id"`
 	Provider  string    `json:"provider"`
 	Status    string    `json:"status"`
 	Label     *string   `json:"label"`
@@ -242,14 +242,14 @@ type ProviderSecretSummary struct {
 
 // RevokedProviderSecret is the result of revoking a provider secret.
 type RevokedProviderSecret struct {
-	Id        string    `json:"id"`
+	ID        string    `json:"id"`
 	RevokedAt time.Time `json:"revokedAt"`
 }
 
 // AuthContext is the caller's resolved identity.
 type AuthContext struct {
-	OrgId  string   `json:"orgId"`
-	UserId *string  `json:"userId,omitempty"`
+	OrgID  string   `json:"orgId"`
+	UserID *string  `json:"userId,omitempty"`
 	Scopes []string `json:"scopes"`
 }
 

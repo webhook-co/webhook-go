@@ -37,17 +37,17 @@ func main() {
 
 	// Lost it? Read it back — the token is sealed at rest, so there is nothing to lose and no need to
 	// rotate (rotating would revoke the live URL and break every sender still posting to it).
-	revealed, err := client.Endpoints.RevealIngestUrl(ctx, ep.Id)
+	revealed, err := client.Endpoints.RevealIngestURL(ctx, ep.ID)
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println(ep.IngestUrl, *revealed.IngestUrl) // the same URL — it was never lost
+	fmt.Println(ep.IngestURL, *revealed.IngestURL) // the same URL — it was never lost
 
 	// List events for that endpoint (auto-paginates).
-	it := client.Events.List(ep.Id, nil)
+	it := client.Events.List(ep.ID, nil)
 	for it.Next(ctx) {
 		e := it.Value()
-		fmt.Println(e.Id, e.Verified)
+		fmt.Println(e.ID, e.Verified)
 	}
 	if err := it.Err(); err != nil {
 		log.Fatal(err)

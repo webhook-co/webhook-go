@@ -230,7 +230,7 @@ func TestDoRequest_TextPlain404(t *testing.T) {
 }
 
 func TestDoRequest_ThreadsRequestID(t *testing.T) {
-	c, _, _ := newTestClient(t, []rtItem{jsonResp(404, `{"error":"NOT_FOUND","message":"gone"}`, "X-Request-Id", "req_123")})
+	c, _, _ := newTestClient(t, []rtItem{jsonResp(404, `{"error":"NOT_FOUND","message":"gone"}`, "X-Request-ID", "req_123")})
 	_, err := c.doRequest(context.Background(), http.MethodGet, "/v1/endpoints/x", nil, true)
 	var e *Error
 	if !errors.As(err, &e) || e.RequestID != "req_123" {

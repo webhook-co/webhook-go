@@ -34,7 +34,7 @@ func stub(t *testing.T, body string, status int) (*Client, *[]*http.Request) {
 // a blind retry would double-audit. It must be sent non-idempotent — exactly one attempt, even on a 502.
 func TestRevealIngestUrlIsNotRetried(t *testing.T) {
 	c, got := stub(t, `{"error":"TARGET_UNREACHABLE","message":"x"}`, http.StatusBadGateway)
-	if _, err := c.Endpoints.RevealIngestUrl(context.Background(), testID); err == nil {
+	if _, err := c.Endpoints.RevealIngestURL(context.Background(), testID); err == nil {
 		t.Fatal("expected an error from a 502")
 	}
 	if len(*got) != 1 {
@@ -45,16 +45,16 @@ func TestRevealIngestUrlIsNotRetried(t *testing.T) {
 	}
 }
 
-// A nil IngestUrl means the endpoint predates sealed storage — its plaintext is gone. Callers must be able
+// A nil IngestURL means the endpoint predates sealed storage — its plaintext is gone. Callers must be able
 // to distinguish that from a URL, so it stays a *string rather than "".
 func TestRevealIngestUrlNilForPreSealedEndpoint(t *testing.T) {
 	c, _ := stub(t, `{"ingestUrl":null}`, http.StatusOK)
-	res, err := c.Endpoints.RevealIngestUrl(context.Background(), testID)
+	res, err := c.Endpoints.RevealIngestURL(context.Background(), testID)
 	if err != nil {
 		t.Fatalf("reveal: %v", err)
 	}
-	if res.IngestUrl != nil {
-		t.Errorf("want nil IngestUrl, got %q", *res.IngestUrl)
+	if res.IngestURL != nil {
+		t.Errorf("want nil IngestURL, got %q", *res.IngestURL)
 	}
 }
 

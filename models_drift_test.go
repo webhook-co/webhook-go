@@ -18,7 +18,7 @@ package webhook
 //     nil means "no cap"; 0 would mean "cap of zero events". Getting this wrong is a correctness bug, not
 //     a style nit.
 //
-// Rather than swap models.go for oapi-codegen output — which would rename every public type (Id -> ID, …)
+// Rather than swap models.go for oapi-codegen output — which would rename every public type (ID -> ID, …)
 // and break every user of the SDK for no behavioural gain — we keep the hand-written API and enforce that
 // it MATCHES the generated truth. Same guarantee, no breaking change.
 
@@ -56,7 +56,7 @@ func modelToSchema() map[string]any {
 // Models with no 1:1 component in the spec (inline/anonymous response shapes, or envelopes the SDK unwraps).
 // Each needs a REASON — an entry here means the model is unguarded against the wire contract.
 var modelExemptions = map[string]string{
-	"RevealedIngestUrl":        "inline response shape (EndpointsRevealIngestUrlResponse) — single nullable field, checked by TestRevealIngestUrlNilForPreSealedEndpoint",
+	"RevealedIngestURL":        "inline response shape (EndpointsRevealIngestUrlResponse) — single nullable field, checked by TestRevealIngestUrlNilForPreSealedEndpoint",
 	"DeletedEvent":             "inline response shape (EventsDeleteResponse)",
 	"Usage":                    "inline response shape (UsageGetResponse)",
 	"Trigger":                  "inline response shape (TriggersCreateResponse)",
