@@ -31,6 +31,8 @@ type Client struct {
 	Deliveries         *DeliveriesService
 	ReplayDestinations *ReplayDestinationsService
 	Subscriptions      *SubscriptionsService
+	Usage              *UsageService
+	Triggers           *TriggersService
 	Audit              *AuditService
 }
 
@@ -91,6 +93,8 @@ func NewClient(apiKey string, opts ...Option) (*Client, error) {
 	c.Deliveries = &DeliveriesService{c: c}
 	c.ReplayDestinations = &ReplayDestinationsService{c: c}
 	c.Subscriptions = &SubscriptionsService{c: c}
+	c.Usage = &UsageService{c: c}
+	c.Triggers = &TriggersService{c: c}
 	c.Audit = &AuditService{c: c}
 	return c, nil
 }

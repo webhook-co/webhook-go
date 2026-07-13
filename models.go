@@ -33,6 +33,54 @@ type CreatedEndpoint struct {
 	IngestUrl string `json:"ingestUrl"`
 }
 
+// RevealedIngestUrl is the result of re-reading an endpoint's ingest URL (non-destructive).
+type RevealedIngestUrl struct {
+	// IngestUrl is nil ONLY for endpoints created before sealed storage (their plaintext is gone —
+	// rotate to mint a fresh, re-readable one). Otherwise the current URL.
+	IngestUrl *string `json:"ingestUrl"`
+}
+
+// DeletedEvent is the result of permanently deleting one captured event.
+type DeletedEvent struct {
+	Id        string    `json:"id"`
+	DeletedAt time.Time `json:"deletedAt"`
+}
+
+// Usage is the current billing period's metered usage.
+type Usage struct {
+	PeriodStart time.Time  `json:"periodStart"`
+	PeriodEnd   *time.Time `json:"periodEnd"`
+	CapKind     string     `json:"capKind"`
+	Events      int64      `json:"events"`
+	EventCap    *int64     `json:"eventCap"`
+	PausePolicy string     `json:"pausePolicy"`
+	Paused      bool       `json:"paused"`
+}
+
+// Trigger is an agent trigger (ADR-0106) — the webhook->agent primitive behind TriggersService.Wait.
+type Trigger struct {
+	Id         string     `json:"id"`
+	OrgId      string     `json:"orgId"`
+	EndpointId string     `json:"endpointId"`
+	Name       *string    `json:"name"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	RevokedAt  *time.Time `json:"revokedAt"`
+}
+
+// RevokedTrigger is the result of revoking a trigger.
+type RevokedTrigger struct {
+	Id string `json:"id"`
+}
+
+// TriggersWaitResult is one ack-by-cursor batch.
+type TriggersWaitResult struct {
+	Events []json.RawMessage `json:"events"`
+	// NextCursor is nil once caught up. Pass it straight back into the next Wait — it is accepted.
+	NextCursor *string `json:"nextCursor"`
+	// CaughtUp reports whether this page reached the head (nothing more available right now).
+	CaughtUp bool `json:"caughtUp"`
+}
+
 // DeletedEndpoint is the result of a (soft) endpoint delete.
 type DeletedEndpoint struct {
 	Id        string    `json:"id"`

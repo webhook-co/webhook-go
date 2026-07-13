@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -101,6 +102,27 @@ type EndpointsCreateParams struct {
 	Name string `json:"name"`
 }
 
+// EndpointsUpdateParams is the input to endpoints.Update. DedupConfig is REQUIRED (not omitempty): an
+// explicit null RESETS the config to the default (off — log every request), which is a meaningful value.
+type EndpointsUpdateParams struct {
+	DedupConfig json.RawMessage `json:"dedupConfig"`
+}
+
+// TriggersCreateParams is the input to triggers.Create.
+type TriggersCreateParams struct {
+	EndpointID string  `json:"endpointId"`
+	Name       *string `json:"name,omitempty"`
+}
+
+// TriggersWaitParams is the input to triggers.Wait. Every field is optional; a nil Cursor starts from the
+// oldest retained event, and the nil NextCursor of a caught-up page feeds straight back in.
+type TriggersWaitParams struct {
+	Cursor       *string
+	Limit        *int
+	IncludeBody  *bool
+	MaxBodyBytes *int
+}
+
 // AddProviderSecretParams is the input to endpoints.ProviderSecrets.Add.
 type AddProviderSecretParams struct {
 	EndpointID string  `json:"-"`
@@ -143,6 +165,24 @@ func (s *EndpointsService) Create(ctx context.Context, params EndpointsCreatePar
 // Delete soft-deletes an endpoint. Idempotent — a re-delete returns the recorded deletedAt.
 func (s *EndpointsService) Delete(ctx context.Context, id string) (*DeletedEndpoint, error) {
 	return sendDecode[DeletedEndpoint](ctx, s.c, http.MethodDelete, "/v1/endpoints/"+enc(id), nil, true)
+}
+
+// Update updates an endpoint's dedup config (ADR-0104). Idempotent — it sets the config to a fixed value,
+// so a transient failure is safe to retry. A nil DedupConfig RESETS to the default (off — log every request).
+func (s *EndpointsService) Update(ctx context.Context, id string, params EndpointsUpdateParams) (*Endpoint, error) {
+	return sendDecode[Endpoint](ctx, s.c, http.MethodPatch, "/v1/endpoints/"+enc(id), params, true)
+}
+
+// RevealIngestUrl re-reads an endpoint's current ingest URL. Non-destructive: it does NOT rotate.
+//
+// This is how you recover a FORGOTTEN url. Rotating instead would revoke a live credential and break every
+// sender still posting to the old one. The token is sealed at rest, so the URL is re-readable any time — it
+// is NOT a one-time secret.
+//
+// Gated on endpoints:write; every disclosure writes a tamper-evident audit row and is rate-limited. Sent
+// NON-idempotent so a blind retry cannot double-audit.
+func (s *EndpointsService) RevealIngestUrl(ctx context.Context, id string) (*RevealedIngestUrl, error) {
+	return sendDecode[RevealedIngestUrl](ctx, s.c, http.MethodPost, "/v1/endpoints/"+enc(id)+"/reveal-ingest-url", nil, false)
 }
 
 // Rotate rotates an endpoint's ingest URL (hard cutover). NOT idempotent — never blind-retried.
@@ -278,6 +318,13 @@ func (s *EventsService) Tail(ctx context.Context, endpointID string, params *Eve
 
 // Replay replays a captured event. Idempotency-keyed → safe to retry. If idempotencyKey is empty, a
 // random one is generated (so the SDK's own retries dedup and each call is distinct).
+// Delete permanently deletes ONE captured event: its content is redacted immediately and its stored payload
+// body is purged shortly after, so it can no longer be read or replayed. There is no bulk or filter delete.
+// Idempotent — re-deleting is a no-op. This does NOT reduce metered usage: the event was already counted.
+func (s *EventsService) Delete(ctx context.Context, id string) (*DeletedEvent, error) {
+	return sendDecode[DeletedEvent](ctx, s.c, http.MethodDelete, "/v1/events/"+enc(id), nil, true)
+}
+
 func (s *EventsService) Replay(ctx context.Context, eventID string, target ReplayTarget, idempotencyKey string) (*DeliveryAttempt, error) {
 	if idempotencyKey == "" {
 		idempotencyKey = randomIdempotencyKey()
@@ -421,6 +468,81 @@ func (s *SubscriptionsService) Delete(ctx context.Context, id string) (*Subscrip
 }
 
 // --- Audit ---
+
+// UsageService reads the org's metered usage.
+type UsageService struct{ c *Client }
+
+// Get returns the current period's usage: events counted, the cap, and whether the org is cap-paused.
+func (s *UsageService) Get(ctx context.Context) (*Usage, error) {
+	return getDecode[Usage](ctx, s.c, "/v1/usage")
+}
+
+// TriggersService manages agent triggers (ADR-0106) — the webhook->agent delivery path.
+type TriggersService struct{ c *Client }
+
+// List returns the org's triggers, optionally narrowed to one endpoint (pass "" for all).
+func (s *TriggersService) List(ctx context.Context, endpointID string) ([]Trigger, error) {
+	q := url.Values{}
+	if endpointID != "" {
+		q.Set("endpointId", endpointID)
+	}
+	return getItems[Trigger](ctx, s.c, withQuery("/v1/triggers", q))
+}
+
+// Create creates a trigger. NOT idempotent — each call mints a new one, so it is never blind-retried.
+func (s *TriggersService) Create(ctx context.Context, params TriggersCreateParams) (*Trigger, error) {
+	return sendDecode[Trigger](ctx, s.c, http.MethodPost, "/v1/triggers", params, false)
+}
+
+// Revoke revokes a trigger. Idempotent.
+func (s *TriggersService) Revoke(ctx context.Context, id string) (*RevokedTrigger, error) {
+	return sendDecode[RevokedTrigger](ctx, s.c, http.MethodDelete, "/v1/triggers/"+enc(id), nil, true)
+}
+
+// Wait waits for a trigger's events — ack-by-cursor (ADR-0106).
+//
+// SHORT-poll, not long-poll: it returns immediately with whatever is past the cursor, so there is no held
+// connection and no special timeout handling. Drain a backlog by re-calling promptly while CaughtUp is
+// false, then poll on your own cadence once caught up.
+//
+// Params.Cursor is a *string so the NextCursor of a caught-up page (nil) round-trips straight back in:
+//
+//	var cursor *string
+//	for {
+//		page, err := client.Triggers.Wait(ctx, id, webhook.TriggersWaitParams{Cursor: cursor})
+//		if err != nil {
+//			return err
+//		}
+//		for _, event := range page.Events {
+//			handle(event)
+//		}
+//		cursor = page.NextCursor // nil when caught up — safe to pass right back
+//		if page.CaughtUp {
+//			time.Sleep(time.Second)
+//		}
+//	}
+//
+// At-least-once: a crash before you persist NextCursor re-reads, never loses — dedup on the event id.
+// IncludeBody DEFAULTS TO TRUE server-side (set it to false for summary-only, skipping the payload fetch);
+// MaxBodyBytes clamps the inline body (<= 64 KiB). Limit is capped at 200.
+func (s *TriggersService) Wait(ctx context.Context, id string, params TriggersWaitParams) (*TriggersWaitResult, error) {
+	q := url.Values{}
+	if params.Cursor != nil {
+		q.Set("cursor", *params.Cursor)
+	}
+	if params.Limit != nil {
+		q.Set("limit", strconv.Itoa(*params.Limit))
+	}
+	if params.IncludeBody != nil {
+		// strconv.FormatBool gives "true"/"false" — the ONLY spellings the API accepts. Anything else is
+		// silently ignored and the server default (IncludeBody=true) applies.
+		q.Set("includeBody", strconv.FormatBool(*params.IncludeBody))
+	}
+	if params.MaxBodyBytes != nil {
+		q.Set("maxBodyBytes", strconv.Itoa(*params.MaxBodyBytes))
+	}
+	return getDecode[TriggersWaitResult](ctx, s.c, withQuery("/v1/triggers/"+enc(id)+"/wait", q))
+}
 
 // AuditService accesses the audit chain.
 type AuditService struct{ c *Client }
