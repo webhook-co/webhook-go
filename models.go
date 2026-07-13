@@ -18,6 +18,10 @@ type Endpoint struct {
 	Name      string    `json:"name"`
 	Paused    bool      `json:"paused"`
 	CreatedAt time.Time `json:"createdAt"`
+	// DedupConfig is the endpoint's per-endpoint deduplication config (ADR-0104). Nil/null = the default
+	// (off — log every request). Left as raw JSON: the shape is a discriminated union on `mode`, and the
+	// SDK does not need to interpret it to round-trip it through Update.
+	DedupConfig json.RawMessage `json:"dedupConfig"`
 }
 
 // CreatedEndpoint is a freshly created endpoint, including its ingest URL.
@@ -31,6 +35,8 @@ type CreatedEndpoint struct {
 	// lost URL can be re-read any time (POST /v1/endpoints/{id}/reveal-ingest-url, `wbhk endpoints reveal
 	// <id>`, or the dashboard) — you do not have to rotate to recover it.
 	IngestUrl string `json:"ingestUrl"`
+	// DedupConfig — see Endpoint.DedupConfig.
+	DedupConfig json.RawMessage `json:"dedupConfig"`
 }
 
 // RevealedIngestUrl is the result of re-reading an endpoint's ingest URL (non-destructive).
@@ -133,6 +139,9 @@ type Delivery struct {
 	Error          *string    `json:"error"`
 	NextRetryAt    *time.Time `json:"nextRetryAt"`
 	CreatedAt      time.Time  `json:"createdAt"`
+	// SourceVerificationState is the inbound verification result of the event this delivery came from:
+	// verified | failed | unattempted.
+	SourceVerificationState string `json:"sourceVerificationState"`
 }
 
 // DeliveryAttempt is the result of a replay (a single delivery attempt).
