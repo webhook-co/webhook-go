@@ -134,7 +134,8 @@ func (s *EndpointsService) Get(ctx context.Context, id string) (*Endpoint, error
 	return getDecode[Endpoint](ctx, s.c, "/v1/endpoints/"+enc(id))
 }
 
-// Create creates an endpoint. NOT idempotent — each call mints a new endpoint + one-time ingest URL.
+// Create creates an endpoint. NOT idempotent — each call mints a new endpoint + a fresh ingest URL.
+// The returned IngestUrl is re-readable later (see CreatedEndpoint.IngestUrl) — it is not a one-time secret.
 func (s *EndpointsService) Create(ctx context.Context, params EndpointsCreateParams) (*CreatedEndpoint, error) {
 	return sendDecode[CreatedEndpoint](ctx, s.c, http.MethodPost, "/v1/endpoints", params, false)
 }
