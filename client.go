@@ -23,6 +23,7 @@ type Client struct {
 	timeout     time.Duration
 	refreshAuth func(context.Context) (string, error)
 	onDebug     func(string)
+	advisory    *advisoryReporter
 	sleep       func(time.Duration)
 	rand        func() float64
 
@@ -61,6 +62,18 @@ func WithRefreshAuth(fn func(context.Context) (string, error)) Option {
 // WithDebug sets a sink for redacted, single-line diagnostics (never the raw key).
 func WithDebug(fn func(string)) Option { return func(c *Client) { c.onDebug = fn } }
 
+// WithAdvisoryHandler is called AT MOST ONCE if the server reports this SDK version is behind. The advisory
+// rides an X-Webhook-Advisory header on a response you already made — the SDK never polls the module proxy
+// on your behalf. Given a handler, the SDK writes nothing to stderr: it is your log, your rules.
+func WithAdvisoryHandler(fn func(Advisory)) Option {
+	return func(c *Client) { c.advisory.onAdvisory = fn }
+}
+
+// WithSilentAdvisories suppresses version advisories entirely, including the one-time stderr line.
+func WithSilentAdvisories() Option {
+	return func(c *Client) { c.advisory.silent = true }
+}
+
 // NewClient constructs a client for the given whk_ API key.
 func NewClient(apiKey string, opts ...Option) (*Client, error) {
 	if apiKey == "" {
@@ -72,6 +85,7 @@ func NewClient(apiKey string, opts ...Option) (*Client, error) {
 		timeout:    defaultTimeout,
 		sleep:      time.Sleep,
 		rand:       rand.Float64,
+		advisory:   &advisoryReporter{},
 	}
 	for _, opt := range opts {
 		opt(c)

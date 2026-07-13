@@ -24,6 +24,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      # advisory.go's `Version` feeds the User-Agent the server reads to decide whether to advise an update.
+      # If it disagreed with the tag, the UA would LIE about which version is running and the advisory would
+      # target the wrong people (or nobody). Refuse to publish a tag that disagrees with the source.
+      - name: Version constant must match the release tag
+        run: |
+          TAG="${GITHUB_REF_NAME#v}"
+          SRC=$(grep -oE 'const Version = "[^"]+"' advisory.go | cut -d'"' -f2)
+          if [ "$TAG" != "$SRC" ]; then
+            echo "::error::advisory.go says Version=$SRC but the tag is v$TAG — bump the constant."
+            exit 1
+          fi
+          echo "Version constant $SRC matches tag v$TAG"
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version: "stable"
