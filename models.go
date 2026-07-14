@@ -246,11 +246,23 @@ type RevokedProviderSecret struct {
 	RevokedAt time.Time `json:"revokedAt"`
 }
 
+// Organization is a bound credential's org identity — the {id, slug, name} whoami reports so a multi-org
+// caller can see which org this credential acts in. Nested inline under AuthContext, not a top-level spec
+// component.
+type Organization struct {
+	ID   string `json:"id"`
+	Slug string `json:"slug"`
+	Name string `json:"name"`
+}
+
 // AuthContext is the caller's resolved identity.
 type AuthContext struct {
 	OrgID  string   `json:"orgId"`
 	UserID *string  `json:"userId,omitempty"`
 	Scopes []string `json:"scopes"`
+	// Organization is the bound org's identity when the server resolves it (response-only enrichment).
+	// Nil when the server does not populate it (an older server, or a degenerate org that failed to resolve).
+	Organization *Organization `json:"organization,omitempty"`
 }
 
 // EventPayload is the decoded result of Events.GetPayload: the content type + exact raw body bytes.
