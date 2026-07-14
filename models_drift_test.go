@@ -68,6 +68,7 @@ var modelExemptions = map[string]string{
 	"EventPayload":             "inline response shape (EventsGetPayloadResponse); the SDK decodes base64 into bytes",
 	"EventsTailResponse":       "inline response shape (EventsTailResponse)",
 	"AuditVerifyResult":        "a type alias for json.RawMessage — deliberately opaque",
+	"Organization":             "inline nested object under AuthContext.organization — not a top-level spec component",
 }
 
 type schemaDoc struct {
