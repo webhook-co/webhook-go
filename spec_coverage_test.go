@@ -86,8 +86,12 @@ func coveredRoutes() map[string]coveredCall {
 			_, err := c.Endpoints.ProviderSecrets.Revoke(ctx, testID, testID)
 			return err
 		}},
+		"GET /v1/events": {page, func(ctx context.Context, c *Client) error {
+			_, _, err := c.Events.ListPage(ctx, nil)
+			return err
+		}},
 		"GET /v1/endpoints/{endpointId}/events": {page, func(ctx context.Context, c *Client) error {
-			_, _, err := c.Events.ListPage(ctx, testID, nil)
+			_, _, err := c.Events.ListPageByEndpoint(ctx, testID, nil)
 			return err
 		}},
 		"GET /v1/endpoints/{endpointId}/events/tail": {`{"items":[],"nextCursor":null}`, func(ctx context.Context, c *Client) error {

@@ -212,14 +212,22 @@ func (s *ProviderSecretsService) Revoke(ctx context.Context, endpointID, secretI
 
 // EventsListParams filters events.List / ListPage.
 type EventsListParams struct {
-	Limit             *int
+	Limit *int
+	// EndpointID drills into ONE endpoint. Nil = the whole org (the canonical route's default). Ignored by
+	// the deprecated ListByEndpoint / ListPageByEndpoint, which take the endpoint id as an argument.
+	EndpointID        *string
 	Provider          []string
 	VerificationState []string
 	ReceivedAfter     *string
 	ReceivedBefore    *string
 	Search            *string
+	Method            []string
+	DedupStrategy     []string
+	EventType         *string
 }
 
+// query builds the shared filter query — everything EXCEPT endpointId, whose placement differs by route
+// (a ?endpointId= query param on the canonical route, a path segment on the deprecated alias).
 func (p *EventsListParams) query(cursor string) url.Values {
 	q := url.Values{}
 	if cursor != "" {
@@ -244,6 +252,24 @@ func (p *EventsListParams) query(cursor string) url.Values {
 		if p.Search != nil {
 			q.Set("search", *p.Search)
 		}
+		for _, v := range p.Method {
+			q.Add("method", v)
+		}
+		for _, v := range p.DedupStrategy {
+			q.Add("dedupStrategy", v)
+		}
+		if p.EventType != nil {
+			q.Set("eventType", *p.EventType)
+		}
+	}
+	return q
+}
+
+// canonicalQuery is the shared filter query plus the optional endpointId drill-down, for GET /v1/events.
+func (p *EventsListParams) canonicalQuery(cursor string) url.Values {
+	q := p.query(cursor)
+	if p != nil && p.EndpointID != nil {
+		q.Set("endpointId", *p.EndpointID)
 	}
 	return q
 }
@@ -269,15 +295,35 @@ type replayBody struct {
 // EventsService accesses captured events.
 type EventsService struct{ c *Client }
 
-// List returns an auto-paginating iterator over an endpoint's captured events.
-func (s *EventsService) List(endpointID string, params *EventsListParams) *Iterator[EventSummary] {
+// List returns an auto-paginating iterator over captured events — org-wide by default, or one endpoint via
+// params.EndpointID. Uses the canonical GET /v1/events route.
+func (s *EventsService) List(params *EventsListParams) *Iterator[EventSummary] {
+	return newIterator(func(ctx context.Context, cursor string) ([]EventSummary, *string, error) {
+		return getPage[EventSummary](ctx, s.c, withQuery("/v1/events", params.canonicalQuery(cursor)))
+	})
+}
+
+// ListPage returns a single page of captured events — org-wide by default, or one endpoint via
+// params.EndpointID. Uses the canonical GET /v1/events route.
+func (s *EventsService) ListPage(ctx context.Context, params *EventsListParams) ([]EventSummary, *string, error) {
+	return getPage[EventSummary](ctx, s.c, withQuery("/v1/events", params.canonicalQuery("")))
+}
+
+// ListByEndpoint returns an auto-paginating iterator over one endpoint's events.
+//
+// Deprecated: use List with params.EndpointID. This hits the deprecated nested route
+// GET /v1/endpoints/{endpointId}/events; the canonical List({EndpointID}) is preferred.
+func (s *EventsService) ListByEndpoint(endpointID string, params *EventsListParams) *Iterator[EventSummary] {
 	return newIterator(func(ctx context.Context, cursor string) ([]EventSummary, *string, error) {
 		return getPage[EventSummary](ctx, s.c, withQuery("/v1/endpoints/"+enc(endpointID)+"/events", params.query(cursor)))
 	})
 }
 
-// ListPage returns a single page of an endpoint's events.
-func (s *EventsService) ListPage(ctx context.Context, endpointID string, params *EventsListParams) ([]EventSummary, *string, error) {
+// ListPageByEndpoint returns a single page of one endpoint's events.
+//
+// Deprecated: use ListPage with params.EndpointID. This hits the deprecated nested route
+// GET /v1/endpoints/{endpointId}/events; the canonical ListPage({EndpointID}) is preferred.
+func (s *EventsService) ListPageByEndpoint(ctx context.Context, endpointID string, params *EventsListParams) ([]EventSummary, *string, error) {
 	return getPage[EventSummary](ctx, s.c, withQuery("/v1/endpoints/"+enc(endpointID)+"/events", params.query("")))
 }
 
