@@ -43,8 +43,8 @@ func main() {
 	}
 	fmt.Println(ep.IngestURL, *revealed.IngestURL) // the same URL — it was never lost
 
-	// List events for that endpoint (auto-paginates).
-	it := client.Events.List(ep.ID, nil)
+	// List events for that endpoint (auto-paginates). Omit EndpointID to list the whole org.
+	it := client.Events.List(&webhook.EventsListParams{EndpointID: &ep.ID})
 	for it.Next(ctx) {
 		e := it.Value()
 		fmt.Println(e.ID, e.Verified)

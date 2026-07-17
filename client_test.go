@@ -181,16 +181,29 @@ func TestEndpoints(t *testing.T) {
 }
 
 func TestEvents(t *testing.T) {
-	t.Run("List multi-select query", func(t *testing.T) {
+	t.Run("List multi-select query (canonical /v1/events with endpointId)", func(t *testing.T) {
 		c, rt, _ := newTestClient(t, []rtItem{jsonResp(200, `{"items":[],"nextCursor":null}`)})
 		lim := 25
 		search := "checkout"
-		_, _ = c.Events.List("e1", &EventsListParams{Limit: &lim, Provider: []string{"stripe", "github"}, VerificationState: []string{"verified"}, Search: &search}).All(ctx())
+		ep := "e1"
+		et := "charge.succeeded"
+		_, _ = c.Events.List(&EventsListParams{EndpointID: &ep, Limit: &lim, Provider: []string{"stripe", "github"}, VerificationState: []string{"verified"}, Search: &search, Method: []string{"GET", "POST"}, DedupStrategy: []string{"unique"}, EventType: &et}).All(ctx())
 		u := rt.reqs[0].url
-		for _, want := range []string{"provider=stripe&provider=github", "verificationState=verified", "search=checkout", "limit=25"} {
+		if !strings.Contains(u, "/v1/events?") {
+			t.Errorf("expected canonical /v1/events, got %s", u)
+		}
+		for _, want := range []string{"endpointId=e1", "provider=stripe&provider=github", "verificationState=verified", "search=checkout", "method=GET&method=POST", "dedupStrategy=unique", "eventType=charge.succeeded", "limit=25"} {
 			if !strings.Contains(u, want) {
 				t.Errorf("url %s missing %s", u, want)
 			}
+		}
+	})
+
+	t.Run("ListByEndpoint hits the deprecated nested route", func(t *testing.T) {
+		c, rt, _ := newTestClient(t, []rtItem{jsonResp(200, `{"items":[],"nextCursor":null}`)})
+		_, _, _ = c.Events.ListPageByEndpoint(ctx(), "e1", &EventsListParams{})
+		if !strings.Contains(rt.reqs[0].url, "/v1/endpoints/e1/events") {
+			t.Errorf("expected deprecated nested route, got %s", rt.reqs[0].url)
 		}
 	})
 	t.Run("Get", func(t *testing.T) {

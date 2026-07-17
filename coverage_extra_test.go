@@ -49,7 +49,8 @@ func TestIsHelpers(t *testing.T) {
 
 func TestListPageVariants(t *testing.T) {
 	c, _, _ := newTestClient(t, []rtItem{jsonResp(200, `{"items":[{"id":"ev1"}],"nextCursor":"n"}`)})
-	items, next, err := c.Events.ListPage(ctx(), "e1", &EventsListParams{})
+	epID := "e1"
+	items, next, err := c.Events.ListPage(ctx(), &EventsListParams{EndpointID: &epID})
 	if err != nil || len(items) != 1 || next == nil || *next != "n" {
 		t.Errorf("events ListPage: items=%v next=%v err=%v", items, next, err)
 	}
