@@ -25,7 +25,7 @@ import (
 // ⚠️ It MUST match the release tag. `go test` asserts it against the module path's expectations and the
 // release workflow refuses to publish a tag that disagrees — a User-Agent that LIES about its version would
 // make the server's advisory target the wrong people (or nobody).
-const Version = "0.4.0"
+const Version = "0.5.0"
 
 const (
 	advisoryHeader    = "X-Webhook-Advisory"
