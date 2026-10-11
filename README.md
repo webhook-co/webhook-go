@@ -1,3 +1,5 @@
+> **webhook.co has been wound down.** The hosted service is shut down and this module is deprecated and archived. If you are interested in acquiring any of the assets, including the domain, contact [sourabh@webhook.co](mailto:sourabh@webhook.co).
+
 # webhook.co Go SDK
 
 The official Go SDK for the [webhook.co](https://webhook.co) API. A typed client with the hardening you'd
